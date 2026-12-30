@@ -1,0 +1,11 @@
+build-from-preview.cjs
+legacy-export.html
+tests/tmp/
+*.xlsx
+*.csv
+*.sqlite
+*.db
+.env
+.env.*
+node_modules/
+dist/

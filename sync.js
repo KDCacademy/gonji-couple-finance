@@ -1,0 +1,106 @@
+/* UI bridge: serial saves with optimistic concurrency; conflicts never overwrite cloud data. */
+let cloudId=null,cloudRevision=null,pendingJSON=null,saveInFlight=false,conflicted=false,polling=false;
+const statusEl=()=>document.getElementById('modeLabel');
+const draftKey=()=>`gonji-unsaved:${GonjiCloud.userId()}:${cloudId}`;
+function status(message,problem=false){statusEl().textContent=message;document.getElementById('syncActions').style.display=problem?'block':'none';}
+function normalizeState(state){
+  if(!state||typeof state!=='object'||!Array.isArray(state.savings)||!Array.isArray(state.transactions)||!Array.isArray(state.assets)||!Array.isArray(state.accounts)||!Array.isArray(state.snapshots)||!state.budgets||Array.isArray(state.budgets)||typeof state.budgets!=='object')throw new Error('서버의 데이터 형식을 확인해 주세요.');
+  const safeId=x=>typeof x==='string'&&/^[a-zA-Z0-9-]{1,100}$/.test(x);
+  const money=x=>Number.isSafeInteger(x)&&x>=0;
+  for(const list of [state.savings,state.transactions,state.assets]){
+    const ids=new Set();for(const item of list){if(!item||!safeId(item.id)||ids.has(item.id)||!money(item.amount))throw new Error('서버 내역 형식이 올바르지 않습니다.');ids.add(item.id)}
+  }
+  if(state.accounts.some(x=>typeof x!=='string')||Object.keys(state.budgets).some(x=>['__proto__','constructor','prototype'].includes(x)||!money(state.budgets[x])))throw new Error('서버 설정 형식이 올바르지 않습니다.');
+  if((state.attachments||[]).some(x=>!x||!safeId(x.recordId)||typeof x.path!=='string'||!x.path.startsWith(cloudId+'/')||!/^[-a-zA-Z0-9/\.]+$/.test(x.path)))throw new Error('첨부 이미지 경로를 확인해 주세요.');
+  return {...state,assetGoal:state.assetGoal||0,goal:state.goal||0,accountAdjustments:state.accountAdjustments||{},attachments:Array.isArray(state.attachments)?state.attachments:[]};
+}
+function showSignedIn(){document.getElementById('authPanel').hidden=true;document.getElementById('app').hidden=false;document.getElementById('mainNav').hidden=false;document.getElementById('logoutButton').hidden=false;render();}
+function showSignedOut(message=''){document.getElementById('authPanel').hidden=false;document.getElementById('app').hidden=true;document.getElementById('mainNav').hidden=true;document.getElementById('logoutButton').hidden=true;document.getElementById('authError').textContent=message;status('로그인이 필요합니다.');}
+async function loadAfterLogin(){
+  status('가계부를 불러오는 중입니다.');
+  const household=await GonjiCloud.getHousehold();cloudId=household.id;cloudRevision=Number(household.revision);data=normalizeState(household.state);
+  if(!Number.isSafeInteger(cloudRevision)||cloudRevision<0)throw new Error('서버 버전을 확인할 수 없습니다.');
+  let draft=null;try{draft=JSON.parse(sessionStorage.getItem(draftKey())||'null')}catch(_){}
+  if(draft?.state&&Number.isSafeInteger(draft.revision)){
+    data=normalizeState(draft.state);pendingJSON=JSON.stringify(data);conflicted=draft.revision!==cloudRevision;
+    showSignedIn();if(conflicted)status('저장되지 않은 임시 내용과 서버 데이터가 다릅니다. 엑셀로 보관한 뒤 서버 데이터를 불러와 주세요.',true);else{status('임시 저장 내용을 서버에 전송합니다.');flushSave()}
+  }else{pendingJSON=null;conflicted=false;showSignedIn();status('공동 가계부에 연결됨 · 저장 완료');}
+}
+async function bootCloud(){
+  if(!GonjiCloud.configured){showSignedOut('관리자가 config.js에 Supabase 프로젝트 주소와 공개 키를 설정해야 합니다.');return;}
+  if(!GonjiCloud.hasSession()){showSignedOut();return;}
+  try{await loadAfterLogin()}catch(e){showSignedOut('가계부를 불러오지 못했습니다. 다시 로그인하거나 연결과 계정 권한을 확인해 주세요.');}
+}
+async function loginForm(e){
+  e.preventDefault();const form=e.target,button=form.querySelector('button');button.disabled=true;document.getElementById('authError').textContent='';
+  try{await GonjiCloud.login(document.getElementById('loginEmail').value.trim(),document.getElementById('loginPassword').value);document.getElementById('loginPassword').value='';await loadAfterLogin()}
+  catch(err){document.getElementById('authError').textContent=err.message||'로그인에 실패했습니다.';}
+  finally{button.disabled=false;}
+}
+function rememberDraft(){try{sessionStorage.setItem(draftKey(),JSON.stringify({revision:cloudRevision,state:JSON.parse(pendingJSON)}))}catch(_){status('임시 저장 공간이 부족합니다. 화면을 닫기 전 엑셀로 보관해 주세요.',true)}}
+function queueSave(){if(!cloudId){status('서버 연결이 없어 저장할 수 없습니다.',true);return}pendingJSON=JSON.stringify(data);rememberDraft();if(conflicted){status('서버와 충돌했습니다. 현재 화면을 엑셀로 보관한 뒤 서버 데이터를 다시 불러와 주세요.',true);return}status('서버에 저장 중입니다…');flushSave()}
+async function flushSave(){
+  if(saveInFlight||conflicted||!pendingJSON)return;saveInFlight=true;
+  const sending=pendingJSON,baseRevision=cloudRevision;
+  try{
+    const revision=await GonjiCloud.saveHousehold(cloudId,baseRevision,JSON.parse(sending));cloudRevision=revision;
+    if(pendingJSON===sending)pendingJSON=null;
+    if(pendingJSON){rememberDraft();status('서버에 저장 중입니다…')}
+    else{try{sessionStorage.removeItem(draftKey())}catch(_){}status('공동 가계부에 연결됨 · 저장 완료')}
+  }catch(e){
+    if(e.conflict){conflicted=true;status('다른 기기에서 먼저 저장했습니다. 현재 화면을 엑셀로 보관한 뒤 서버 데이터를 다시 불러와 주세요.',true)}
+    else status('서버 저장이 완료되지 않았습니다. 연결을 확인해 주세요. 화면을 닫기 전 엑셀로 보관할 수 있습니다.',true);
+  }finally{saveInFlight=false}
+  if(pendingJSON&&!conflicted&&cloudRevision!==baseRevision)flushSave();
+}
+async function reloadCloud(){
+  if(saveInFlight){alert('저장 처리가 끝난 뒤 다시 시도해 주세요.');return}
+  if(pendingJSON&&!confirm('저장되지 않은 현재 화면의 변경사항이 사라집니다. 엑셀로 보관했는지 확인한 뒤 서버 데이터를 불러올까요?'))return;
+  try{const row=await GonjiCloud.getHousehold();const next=normalizeState(row.state);if(row.id!==cloudId)throw new Error('가계부가 변경되었습니다.');data=next;cloudRevision=Number(row.revision);pendingJSON=null;conflicted=false;try{sessionStorage.removeItem(draftKey())}catch(_){}render();status('서버 데이터를 불러왔습니다.');}
+  catch(_){status('서버 데이터를 불러오지 못했습니다. 기존 화면 내용은 유지됩니다.',true)}
+}
+async function signOut(){if(saveInFlight||pendingJSON){alert('아직 저장되지 않은 내용이 있습니다. 먼저 저장을 확인하거나 엑셀로 보관하고 서버 데이터를 다시 불러와 주세요.');return}try{await GonjiCloud.logout()}finally{cloudId=null;cloudRevision=null;data=normalizeState({assetGoal:0,goal:0,savings:[],assets:[],transactions:[],budgets:{생활비:0,고정비:0,기타:0},snapshots:[],accounts:[],accountAdjustments:{},attachments:[]});document.getElementById('app').innerHTML='';showSignedOut('로그아웃했습니다.')}}
+async function importLegacy(input){
+  const file=input.files?.[0];input.value='';if(!file)return;
+  if(pendingJSON||saveInFlight||conflicted){alert('먼저 가계부의 저장을 완료해 주세요.');return}
+  if(data.savings.length||data.transactions.length||data.assets.length||data.accounts.length||data.snapshots.length||Object.values(data.budgets).some(x=>x!==0)||data.goal||data.assetGoal){alert('데이터가 있는 가계부에는 덮어쓰지 않습니다. 별도의 빈 가계부에서만 가져올 수 있습니다.');return}
+  if(file.size>5*1024*1024){alert('가져올 파일이 너무 큽니다.');return}
+  try{
+    const parsed=JSON.parse(await file.text());if(parsed.format!=='gonji-legacy-v1'||!parsed.data)throw new Error('이전 시안에서 내보낸 JSON 파일이 아닙니다.');
+    const imported=normalizeState({...parsed.data,attachments:[]});
+    if(!confirm(`저축 ${imported.savings.length}건, 수입·지출 ${imported.transactions.length}건, 재산 ${imported.assets.length}건을 빈 가계부에 가져올까요? 예시 데이터가 없는지 확인해 주세요.`))return;
+    data=imported;queueSave();render();
+  }catch(e){alert(e.message||'가져올 파일을 확인해 주세요.')}
+}
+window.addEventListener('beforeunload',e=>{if(pendingJSON||saveInFlight){e.preventDefault();e.returnValue='';}});
+setInterval(async()=>{
+  if(!cloudId||polling||saveInFlight||conflicted)return;
+  if(pendingJSON){flushSave();return}
+  if(document.hidden||document.activeElement?.closest?.('form')||document.querySelector('details[open]')||edit)return;
+  polling=true;const id=cloudId,revision=cloudRevision;
+  try{const row=await GonjiCloud.getHousehold();if(id===cloudId&&!pendingJSON&&!saveInFlight&&revision===cloudRevision&&Number(row.revision)>revision){data=normalizeState(row.state);cloudRevision=Number(row.revision);render();status('다른 기기에서 변경한 내용을 반영했습니다.')}}catch(_){}finally{polling=false}
+},15000);
+
+function attachmentControls(id){
+  if(!/^[a-zA-Z0-9-]+$/.test(id))return '';
+  const items=(data.attachments||[]).filter(x=>x.recordId===id);
+  return `<div class="item"><input id="img-${id}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachImage('${id}',this)"><button class="tiny" onclick="document.getElementById('img-${id}').click()">캡처 첨부</button>${items.map((x,i)=>`<span><button class="tiny" onclick="openAttachment('${id}',${i})">이미지 ${i+1} 보기</button><button class="tiny" onclick="removeAttachment('${id}',${i})">삭제</button></span>`).join('')}<div class="hint">PNG/JPG/WEBP · 이미지당 최대 10MB</div></div>`;
+}
+async function attachImage(id,input){
+  let file=input.files?.[0];input.value='';if(!file)return;
+  if(pendingJSON||conflicted||saveInFlight){alert('가계부 저장이 완료된 뒤 첨부해 주세요.');return}
+  try{status('이미지를 업로드 중입니다…');let item=await GonjiCloud.uploadImage(cloudId,id,file);if(!data.savings.some(x=>x.id===id))throw new Error('해당 저축 내역이 더 이상 없습니다.');data.attachments.push({...item,recordId:id,uploadedAt:new Date().toISOString()});queueSave();render()}
+  catch(e){status('이미지를 저장하지 못했습니다. 연결 및 파일 크기를 확인해 주세요.',true);alert(e.message||'이미지 업로드 오류');}
+}
+async function openAttachment(id,index){
+  let item=(data.attachments||[]).filter(x=>x.recordId===id)[index];if(!item)return;
+  let tab=window.open('about:blank','_blank');if(!tab){alert('브라우저의 팝업 허용 후 다시 시도해 주세요.');return}
+  try{tab.opener=null;tab.location=await GonjiCloud.signedImage(item.path)}catch(_){tab.close();alert('이미지를 불러오지 못했습니다.')}
+}
+async function removeAttachment(id,index){
+  let item=(data.attachments||[]).filter(x=>x.recordId===id)[index];if(!item)return;
+  if(pendingJSON||conflicted||saveInFlight){alert('가계부 저장이 완료된 뒤 삭제해 주세요.');return}
+  if(!confirm('이 이미지를 영구 삭제할까요?'))return;
+  try{status('이미지를 삭제 중입니다…');await GonjiCloud.deleteImage(item.path);data.attachments=data.attachments.filter(x=>x.path!==item.path);queueSave();render()}
+  catch(_){status('이미지를 삭제하지 못했습니다.',true);alert('이미지 삭제에 실패했습니다.');}
+}
