@@ -12,7 +12,9 @@ function normalizeState(state){
   }
   if(state.accounts.some(x=>typeof x!=='string')||Object.keys(state.budgets).some(x=>['__proto__','constructor','prototype'].includes(x)||!money(state.budgets[x])))throw new Error('서버 설정 형식이 올바르지 않습니다.');
   if((state.attachments||[]).some(x=>!x||!safeId(x.recordId)||typeof x.path!=='string'||!x.path.startsWith(cloudId+'/')||!/^[-_a-zA-Z0-9/\.]+$/.test(x.path)))throw new Error('첨부 이미지 경로를 확인해 주세요.');
-  return {...state,assetGoal:state.assetGoal||0,goal:state.goal||0,accountAdjustments:state.accountAdjustments||{},accountDetails:state.accountDetails&&typeof state.accountDetails==='object'&&!Array.isArray(state.accountDetails)?state.accountDetails:{},attachments:Array.isArray(state.attachments)?state.attachments:[]};
+  if(state.boardMenus!=null&&!Array.isArray(state.boardMenus)||state.boardPosts!=null&&!Array.isArray(state.boardPosts))throw new Error('게시판 데이터 형식을 확인해 주세요.');
+  for(const item of [...(state.boardMenus||[]),...(state.boardPosts||[])])if(!item||!safeId(item.id))throw new Error('게시판 내역 형식을 확인해 주세요.');
+  return {...state,boardMenus:state.boardMenus||[],boardPosts:state.boardPosts||[],assetGoal:state.assetGoal||0,goal:state.goal||0,accountAdjustments:state.accountAdjustments||{},accountDetails:state.accountDetails&&typeof state.accountDetails==='object'&&!Array.isArray(state.accountDetails)?state.accountDetails:{},attachments:Array.isArray(state.attachments)?state.attachments:[]};
 }
 function showSignedIn(){document.getElementById('authPanel').hidden=true;document.getElementById('app').hidden=false;document.getElementById('mainNav').hidden=false;document.getElementById('logoutButton').hidden=false;render();}
 async function connectGoogleDrive(){try{if(pendingJSON||saveInFlight||conflicted)return alert('가계부 저장이 완료된 뒤 연결해 주세요.');const url=await GonjiCloud.driveAuthorizationUrl();window.location.assign(url)}catch(e){alert(e.message||'Google Drive 연결을 시작하지 못했습니다.')}}
@@ -91,7 +93,7 @@ function exportRestoreBackup(){
 async function importLegacy(input){
   const file=input.files?.[0];input.value='';if(!file)return;
   if(pendingJSON||saveInFlight||conflicted){alert('먼저 가계부의 저장을 완료해 주세요.');return}
-  if(data.savings.length||data.transactions.length||data.assets.length||data.accounts.length||data.snapshots.length||Object.values(data.budgets).some(x=>x!==0)||data.goal||data.assetGoal){alert('데이터가 있는 가계부에는 덮어쓰지 않습니다. 별도의 빈 가계부에서만 가져올 수 있습니다.');return}
+  if(data.savings.length||data.transactions.length||data.assets.length||data.accounts.length||data.snapshots.length||(data.boardMenus||[]).length||(data.boardPosts||[]).length||Object.values(data.budgets).some(x=>x!==0)||data.goal||data.assetGoal){alert('데이터가 있는 가계부에는 덮어쓰지 않습니다. 별도의 빈 가계부에서만 가져올 수 있습니다.');return}
   if(file.size>5*1024*1024){alert('가져올 파일이 너무 큽니다.');return}
   try{
     const parsed=JSON.parse(await file.text());if(parsed.format!=='gonji-legacy-v1'||!parsed.data)throw new Error('이전 시안에서 내보낸 JSON 파일이 아닙니다.');
@@ -114,7 +116,7 @@ function attachmentControls(id){
   const items=(data.attachments||[]).filter(x=>x.recordId===id);
   return `<div class="item"><input id="img-${id}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachImage('${id}',this)"><button class="tiny" onclick="document.getElementById('img-${id}').click()">캡처 첨부</button>${items.map((x,i)=>`<span><button class="tiny" onclick="openAttachment('${id}',${i})">이미지 ${i+1} 보기</button><button class="tiny" onclick="removeAttachment('${id}',${i})">삭제</button></span>`).join('')}<div class="hint">PNG/JPG/WEBP · 이미지당 최대 10MB</div></div>`;
 }
-function recordExists(id){return ['savings','transactions','assets','snapshots'].some(kind=>data[kind].some(x=>x.id===id))||Object.values(data.accountDetails||{}).some(x=>x?.id===id)}
+function recordExists(id){return ['savings','transactions','assets','snapshots','boardPosts'].some(kind=>(data[kind]||[]).some(x=>x.id===id))||Object.values(data.accountDetails||{}).some(x=>x?.id===id)}
 function accountAttachmentControls(index){return `<div class="item"><input id="account-img-${index}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachAccountImage(${index},this)"><button class="tiny" onclick="document.getElementById('account-img-${index}').click()">캡처 첨부</button><div class="hint">PNG/JPG/WEBP · 이미지당 최대 10MB</div></div>`}
 async function attachAccountImage(index,input){
   const file=input.files?.[0];input.value='';if(!file)return;
