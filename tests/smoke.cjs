@@ -25,5 +25,8 @@ async function tick(){await new Promise(resolve=>setTimeout(resolve,10))}
   context.go('savings');assert(el('app').innerHTML.includes('월별 · 사람별 저축 통계'));
   context.go('assets');assert(el('app').innerHTML.includes('월별 변동 추이'));
   const bytes=context.buildWorkbook();assert.equal(bytes[0],0x50);assert.equal(bytes[1],0x4b);assert(bytes.length>5000);
+  let backupBlob=null;context.URL={createObjectURL(blob){backupBlob=blob;return 'blob:test'},revokeObjectURL(){}};
+  context.document.createElement=()=>({click(){},remove(){}});context.document.body={appendChild(){}};
+  context.exportRestoreBackup();const backup=JSON.parse(await backupBlob.text());assert.equal(backup.format,'gonji-legacy-v1');assert.equal(backup.data.assets[0].amount,200);assert.deepEqual(backup.data.attachments,[]);
   console.log('PASS: initial login gate, main views, saves, conflict protection and reload');
 })().catch(err=>{console.error(err);process.exitCode=1});

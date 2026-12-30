@@ -60,6 +60,11 @@ async function reloadCloud(){
   catch(_){status('서버 데이터를 불러오지 못했습니다. 기존 화면 내용은 유지됩니다.',true)}
 }
 async function signOut(){if(saveInFlight||pendingJSON){alert('아직 저장되지 않은 내용이 있습니다. 먼저 저장을 확인하거나 엑셀로 보관하고 서버 데이터를 다시 불러와 주세요.');return}try{await GonjiCloud.logout()}finally{cloudId=null;cloudRevision=null;data=normalizeState({assetGoal:0,goal:0,savings:[],assets:[],transactions:[],budgets:{생활비:0,고정비:0,기타:0},snapshots:[],accounts:[],accountAdjustments:{},attachments:[]});document.getElementById('app').innerHTML='';showSignedOut('로그아웃했습니다.')}}
+function exportRestoreBackup(){
+  const backup={format:'gonji-legacy-v1',data:{...data,attachments:[]},note:'이미지 파일과 이미지 연결 정보는 이 백업에 포함되지 않습니다.'};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download='곤지부부_복원백업.json';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 async function importLegacy(input){
   const file=input.files?.[0];input.value='';if(!file)return;
   if(pendingJSON||saveInFlight||conflicted){alert('먼저 가계부의 저장을 완료해 주세요.');return}
