@@ -140,9 +140,35 @@ async function attachSnapshotImage(month,input){
   const snapshot=data.snapshots.find(x=>x.month===month);if(!snapshot)return alert('월별 재산 기록을 확인해 주세요.');
   snapshot.id=snapshot.id||crypto.randomUUID();persist();render();await attachAfterRecordSaved(snapshot.id,file);
 }
-function imageInput(){return '<label>이미지 첨부 (선택)</label><input name="entryImage" type="file" accept="image/png,image/jpeg,image/webp">'}
+function imageInput(){return '<label>이미지 첨부 (선택) · 약 100KB로 자동 압축 (화질 저하 가능)</label><input name="entryImage" type="file" accept="image/png,image/jpeg,image/webp">'}
 function selectedEntryImage(event){return event?.target?.querySelector?.('input[name="entryImage"]')?.files?.[0]||null}
 function validEntryImage(file){return !file||(['image/png','image/jpeg','image/webp'].includes(file.type)&&file.size>0&&file.size<=20*1024*1024)}
+async function compressEntryImage(file){
+  const target=100*1024;
+  if(file.size<=target)return file;
+  let source=null,url=null;
+  try{
+    if(typeof createImageBitmap==='function')source=await createImageBitmap(file);
+    else {url=URL.createObjectURL(file);source=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(new Error('이미지를 열 수 없습니다.'));image.src=url})}
+    const width=source.width,height=source.height;if(!width||!height)throw new Error('이미지 크기를 확인할 수 없습니다.');
+    let scale=Math.min(1,1600/Math.max(width,height)),best=null;
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');if(!ctx)throw new Error('이미지 압축을 지원하지 않는 기기입니다.');
+    for(let attempt=0;attempt<6;attempt++){
+      canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));ctx.drawImage(source,0,0,canvas.width,canvas.height);
+      for(const quality of [0.82,0.68,0.54,0.42]){
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',quality));
+        if(!blob||blob.type!=='image/webp')throw new Error('이 기기는 WebP 이미지 압축을 지원하지 않습니다.');
+        if(!best||blob.size<best.size)best=blob;
+        if(blob.size<=target)return new File([blob],file.name.replace(/\.[^.]+$/,'')+'.webp',{type:'image/webp',lastModified:Date.now()});
+      }
+      if(Math.max(canvas.width,canvas.height)<=640)break;
+      scale*=0.8;
+    }
+    if(!best||best.size>=file.size){if(!confirm('100KB로 압축하지 못했습니다. 원본 크기로 업로드할까요?'))throw new Error('이미지 업로드를 취소했습니다.');return file}
+    if(!confirm(`압축한 이미지가 약 ${Math.ceil(best.size/1024)}KB입니다. 이 크기로 업로드할까요?`))throw new Error('이미지 업로드를 취소했습니다.');
+    return new File([best],file.name.replace(/\.[^.]+$/,'')+'.webp',{type:'image/webp',lastModified:Date.now()});
+  }finally{if(source?.close)source.close();if(url)URL.revokeObjectURL(url)}
+}
 async function attachAfterRecordSaved(id,file){
   if(!file)return;
   try{
@@ -154,8 +180,10 @@ async function attachAfterRecordSaved(id,file){
 }
 async function attachFileToRecord(id,file){
   if(!validEntryImage(file))throw new Error('PNG, JPG, WEBP 이미지만 20MB 이하로 첨부할 수 있습니다.');
+  status('이미지를 압축 중입니다…');
+  const compressed=await compressEntryImage(file);
   status('이미지를 업로드 중입니다…');
-  const item=await GonjiCloud.uploadImage(cloudId,id,file);
+  const item=await GonjiCloud.uploadImage(cloudId,id,compressed);
   if(!recordExists(id))throw new Error('해당 내역이 더 이상 없습니다.');
   data.attachments.push({...item,recordId:id,uploadedAt:new Date().toISOString()});queueSave();render();
 }
