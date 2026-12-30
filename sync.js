@@ -11,13 +11,27 @@ function normalizeState(state){
     const ids=new Set();for(const item of list){if(!item||!safeId(item.id)||ids.has(item.id)||!money(item.amount))throw new Error('서버 내역 형식이 올바르지 않습니다.');ids.add(item.id)}
   }
   if(state.accounts.some(x=>typeof x!=='string')||Object.keys(state.budgets).some(x=>['__proto__','constructor','prototype'].includes(x)||!money(state.budgets[x])))throw new Error('서버 설정 형식이 올바르지 않습니다.');
-  if((state.attachments||[]).some(x=>!x||!safeId(x.recordId)||typeof x.path!=='string'||!x.path.startsWith(cloudId+'/')||!/^[-a-zA-Z0-9/\.]+$/.test(x.path)))throw new Error('첨부 이미지 경로를 확인해 주세요.');
+  if((state.attachments||[]).some(x=>!x||!safeId(x.recordId)||typeof x.path!=='string'||!x.path.startsWith(cloudId+'/')||!/^[-_a-zA-Z0-9/\.]+$/.test(x.path)))throw new Error('첨부 이미지 경로를 확인해 주세요.');
   return {...state,assetGoal:state.assetGoal||0,goal:state.goal||0,accountAdjustments:state.accountAdjustments||{},accountDetails:state.accountDetails&&typeof state.accountDetails==='object'&&!Array.isArray(state.accountDetails)?state.accountDetails:{},attachments:Array.isArray(state.attachments)?state.attachments:[]};
 }
 function showSignedIn(){document.getElementById('authPanel').hidden=true;document.getElementById('app').hidden=false;document.getElementById('mainNav').hidden=false;document.getElementById('logoutButton').hidden=false;render();}
 async function connectGoogleDrive(){try{if(pendingJSON||saveInFlight||conflicted)return alert('가계부 저장이 완료된 뒤 연결해 주세요.');const url=await GonjiCloud.driveAuthorizationUrl();window.location.assign(url)}catch(e){alert(e.message||'Google Drive 연결을 시작하지 못했습니다.')}}
 async function checkGoogleDrive(){try{await GonjiCloud.driveConnectionStatus();alert('Google Drive 폴더에 접근할 수 있습니다.')}catch(e){alert(e.message||'폴더 접근을 확인하지 못했습니다.')}}
 async function prepareGoogleDriveFolder(){try{await GonjiCloud.drivePrepareFolder();alert('앱 전용 폴더가 준비되었습니다.')}catch(e){alert(e.message||'폴더를 준비하지 못했습니다.')}}
+async function testGoogleDriveImage(){
+  if(!data.savings.length)return alert('저축 내역이 있어야 이미지 시험을 할 수 있습니다.');
+  let uploaded=null,url=null;
+  try{
+    const binary=atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aSoAAAAASUVORK5CYII=');
+    const file=new File([Uint8Array.from(binary,c=>c.charCodeAt(0))],'gonji-test.png',{type:'image/png'});
+    uploaded=await GonjiCloud.uploadDriveImage(cloudId,data.savings[0].id,file);
+    url=await GonjiCloud.signedImage(uploaded.path);
+    if(!url.startsWith('blob:'))throw new Error('이미지 응답을 확인하지 못했습니다.');
+    await GonjiCloud.deleteImage(uploaded.path);uploaded=null;
+    alert('Drive 이미지 업로드와 보기를 확인했습니다. 테스트 파일은 휴지통으로 이동했습니다.');
+  }catch(e){alert('이미지 테스트에 실패했습니다. '+(uploaded?'테스트 파일이 Drive에 남아 있을 수 있습니다. ':'')+(e.message||''))}
+  finally{if(url?.startsWith('blob:'))URL.revokeObjectURL(url)}
+}
 function showSignedOut(message=''){document.getElementById('authPanel').hidden=false;document.getElementById('app').hidden=true;document.getElementById('mainNav').hidden=true;document.getElementById('logoutButton').hidden=true;document.getElementById('authError').textContent=message;status('로그인이 필요합니다.');}
 async function loadAfterLogin(){
   status('가계부를 불러오는 중입니다.');
@@ -112,7 +126,7 @@ async function openAttachment(id,index){
     let url=await GonjiCloud.signedImage(item.path),dialog=document.createElement('dialog'),image=document.createElement('img'),close=document.createElement('button');
     dialog.style.cssText='max-width:95vw;max-height:90vh;border:0;border-radius:16px;padding:15px;box-shadow:0 8px 35px #0005';
     image.src=url;image.alt='저축 첨부 이미지';image.style.cssText='display:block;max-width:85vw;max-height:75vh;object-fit:contain';
-    close.type='button';close.textContent='닫기';close.className='action secondary';close.style.marginTop='12px';close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
+    close.type='button';close.textContent='닫기';close.className='action secondary';close.style.marginTop='12px';close.onclick=()=>dialog.close();dialog.onclose=()=>{if(url.startsWith('blob:'))URL.revokeObjectURL(url);dialog.remove()};
     dialog.append(image,close);document.body.appendChild(dialog);dialog.showModal();
   }catch(_){alert('이미지를 불러오지 못했습니다.')}
 }
@@ -120,6 +134,22 @@ async function removeAttachment(id,index){
   let item=(data.attachments||[]).filter(x=>x.recordId===id)[index];if(!item)return;
   if(pendingJSON||conflicted||saveInFlight){alert('가계부 저장이 완료된 뒤 삭제해 주세요.');return}
   if(!confirm('이 이미지를 영구 삭제할까요?'))return;
+  if(item.path.includes('/drive/')){
+    // Persist removal with the current revision before trashing the Drive file.
+    // Other edits during the save are queued and never overwritten.
+    data.attachments=data.attachments.filter(x=>x.path!==item.path);
+    const snapshot=JSON.stringify(data),baseRevision=cloudRevision;saveInFlight=true;status('서버에 저장 중입니다…');render();
+    try{
+      cloudRevision=await GonjiCloud.saveHousehold(cloudId,baseRevision,JSON.parse(snapshot));
+      saveInFlight=false;
+      if(pendingJSON){rememberDraft();flushSave()}else status('공동 가계부에 연결됨 · 저장 완료');
+      try{await GonjiCloud.deleteImage(item.path)}catch(_){alert('가계부에서 연결은 삭제했지만 Drive 파일은 남아 있습니다. Drive 폴더에서 정리해 주세요.')}
+    }catch(e){
+      saveInFlight=false;pendingJSON=JSON.stringify(data);rememberDraft();if(e.conflict)conflicted=true;
+      status('변경 내용을 저장하지 못했습니다. Drive 원본은 보존했습니다.',true);
+    }
+    return;
+  }
   try{status('이미지를 삭제 중입니다…');await GonjiCloud.deleteImage(item.path);data.attachments=data.attachments.filter(x=>x.path!==item.path);queueSave();render()}
   catch(_){status('이미지를 삭제하지 못했습니다.',true);alert('이미지 삭제에 실패했습니다.');}
 }
