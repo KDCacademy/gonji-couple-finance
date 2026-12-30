@@ -115,10 +115,10 @@ setInterval(async()=>{
 function attachmentControls(id){
   if(!/^[a-zA-Z0-9-]+$/.test(id))return '';
   const items=(data.attachments||[]).filter(x=>x.recordId===id);
-  return `<div class="item"><input id="img-${id}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachImage('${id}',this)"><button class="tiny" onclick="document.getElementById('img-${id}').click()">캡처 첨부</button>${items.map((x,i)=>`<span><button class="tiny" onclick="openAttachment('${id}',${i})">이미지 ${i+1} 보기</button><button class="tiny" onclick="removeAttachment('${id}',${i})">삭제</button></span>`).join('')}</div>`;
+  return `<span class="attachment-controls" aria-label="이미지 첨부 관리"><input id="img-${id}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachImage('${id}',this)"><button class="tiny" aria-label="캡처 첨부" title="캡처 첨부" onclick="document.getElementById('img-${id}').click()">📎 첨부</button>${items.map((x,i)=>`<span class="attachment-image-actions"><button class="tiny" aria-label="이미지 ${i+1} 보기" title="이미지 ${i+1} 보기" onclick="openAttachment('${id}',${i})">사진 ${i+1}</button><button class="tiny" aria-label="이미지 ${i+1} 삭제" title="이미지 ${i+1} 삭제" onclick="removeAttachment('${id}',${i})">×</button></span>`).join('')}</span>`;
 }
 function recordExists(id){return ['savings','transactions','assets','snapshots','boardPosts'].some(kind=>(data[kind]||[]).some(x=>x.id===id))||Object.values(data.accountDetails||{}).some(x=>x?.id===id)}
-function accountAttachmentControls(index){return `<div class="item"><input id="account-img-${index}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachAccountImage(${index},this)"><button class="tiny" onclick="document.getElementById('account-img-${index}').click()">캡처 첨부</button></div>`}
+function accountAttachmentControls(index){return `<span class="attachment-controls"><input id="account-img-${index}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachAccountImage(${index},this)"><button class="tiny" aria-label="캡처 첨부" title="캡처 첨부" onclick="document.getElementById('account-img-${index}').click()">📎 첨부</button></span>`}
 async function attachAccountImage(index,input){
   const file=input.files?.[0];input.value='';if(!file)return;
   if(!validEntryImage(file))return alert('PNG, JPG, WEBP 이미지만 20MB 이하로 첨부할 수 있습니다.');
@@ -131,7 +131,7 @@ async function attachAccountImage(index,input){
 function snapshotAttachmentControls(snapshot){
   if(snapshot.id)return attachmentControls(snapshot.id);
   if(!/^\d{4}-\d{2}$/.test(snapshot.month))return '';
-  return `<div class="item"><input id="snapshot-img-${snapshot.month}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachSnapshotImage('${snapshot.month}',this)"><button class="tiny" onclick="document.getElementById('snapshot-img-${snapshot.month}').click()">캡처 첨부</button></div>`;
+  return `<span class="attachment-controls"><input id="snapshot-img-${snapshot.month}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachSnapshotImage('${snapshot.month}',this)"><button class="tiny" aria-label="캡처 첨부" title="캡처 첨부" onclick="document.getElementById('snapshot-img-${snapshot.month}').click()">📎 첨부</button></span>`;
 }
 async function attachSnapshotImage(month,input){
   const file=input.files?.[0];input.value='';if(!file)return;
