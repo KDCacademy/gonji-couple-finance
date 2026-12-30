@@ -2,6 +2,7 @@
 let cloudId=null,cloudRevision=null,pendingJSON=null,saveInFlight=false,conflicted=false,polling=false;
 const statusEl=()=>document.getElementById('modeLabel');
 const draftKey=()=>`gonji-unsaved:${GonjiCloud.userId()}:${cloudId}`;
+function chooseHomeSavingMonth(value){const input=document.getElementById('month');if(input)input.value=value;chooseMonth()}
 function status(message,problem=false){statusEl().textContent=message;const notice=document.getElementById('syncNotice');if(notice)notice.hidden=!problem&&!/저장 중|전송|불러오는 중/.test(message);document.getElementById('syncActions').style.display=problem?'block':'none';}
 function normalizeState(state){
   if(!state||typeof state!=='object'||!Array.isArray(state.savings)||!Array.isArray(state.transactions)||!Array.isArray(state.assets)||!Array.isArray(state.accounts)||!Array.isArray(state.snapshots)||!state.budgets||Array.isArray(state.budgets)||typeof state.budgets!=='object')throw new Error('서버의 데이터 형식을 확인해 주세요.');

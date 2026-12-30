@@ -49,6 +49,10 @@
     if(result===null) { const e=new Error('다른 기기에서 데이터가 변경되었습니다.'); e.conflict=true; throw e; }
     const n=Number(result); if(!Number.isSafeInteger(n)||n<=revision) throw new Error('저장 결과를 확인할 수 없습니다.'); return n;
   }
+  async function getAuditLog(id,beforeId=null) {
+    const rows=await jsonResponse(await request('/rest/v1/rpc/read_household_audit',{method:'POST',body:JSON.stringify({p_household_id:id,p_before_id:beforeId,p_limit:100})}));
+    if(!Array.isArray(rows))throw new Error('로그를 불러오지 못했습니다.');return rows;
+  }
   async function uploadDriveImage(householdId,recordId,file) {
     if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10*1024*1024) throw new Error('PNG, JPG, WEBP 이미지만 10MB 이하로 첨부할 수 있습니다.');
     const result=await jsonResponse(await request('/functions/v1/google-drive-images?record='+encodeURIComponent(recordId),{method:'POST',headers:{'Content-Type':file.type},body:file}));
@@ -87,5 +91,5 @@
   async function driveConnectionStatus(){return jsonResponse(await request('/functions/v1/google-drive-images?check=1'))}
   async function drivePrepareFolder(){return jsonResponse(await request('/functions/v1/google-drive-images?action=prepare-folder',{method:'POST',body:'{}'}))}
   async function logout(){try{if(session?.access_token)await request('/auth/v1/logout',{method:'POST'});}finally{setSession(null)}}
-  window.GonjiCloud={configured,login,getHousehold,saveHousehold,uploadImage:uploadDriveImage,uploadDriveImage,signedImage,deleteImage,driveAuthorizationUrl,driveConnectionStatus,drivePrepareFolder,logout,hasSession:()=>!!session?.access_token,userId:()=>session?.user?.id||null,userLabel:()=>session?.user?.email||session?.user?.id||'사용자'};
+  window.GonjiCloud={configured,login,getHousehold,saveHousehold,getAuditLog,uploadImage:uploadDriveImage,uploadDriveImage,signedImage,deleteImage,driveAuthorizationUrl,driveConnectionStatus,drivePrepareFolder,logout,hasSession:()=>!!session?.access_token,userId:()=>session?.user?.id||null,userLabel:()=>session?.user?.email||session?.user?.id||'사용자'};
 })();
