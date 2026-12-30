@@ -2,7 +2,7 @@
 let cloudId=null,cloudRevision=null,pendingJSON=null,saveInFlight=false,conflicted=false,polling=false;
 const statusEl=()=>document.getElementById('modeLabel');
 const draftKey=()=>`gonji-unsaved:${GonjiCloud.userId()}:${cloudId}`;
-function status(message,problem=false){statusEl().textContent=message;document.getElementById('syncActions').style.display=problem?'block':'none';}
+function status(message,problem=false){statusEl().textContent=message;const notice=document.getElementById('syncNotice');if(notice)notice.hidden=!problem&&!/저장 중|전송|불러오는 중/.test(message);document.getElementById('syncActions').style.display=problem?'block':'none';}
 function normalizeState(state){
   if(!state||typeof state!=='object'||!Array.isArray(state.savings)||!Array.isArray(state.transactions)||!Array.isArray(state.assets)||!Array.isArray(state.accounts)||!Array.isArray(state.snapshots)||!state.budgets||Array.isArray(state.budgets)||typeof state.budgets!=='object')throw new Error('서버의 데이터 형식을 확인해 주세요.');
   const safeId=x=>typeof x==='string'&&/^[a-zA-Z0-9-]{1,100}$/.test(x);
@@ -12,7 +12,7 @@ function normalizeState(state){
   }
   if(state.accounts.some(x=>typeof x!=='string')||Object.keys(state.budgets).some(x=>['__proto__','constructor','prototype'].includes(x)||!money(state.budgets[x])))throw new Error('서버 설정 형식이 올바르지 않습니다.');
   if((state.attachments||[]).some(x=>!x||!safeId(x.recordId)||typeof x.path!=='string'||!x.path.startsWith(cloudId+'/')||!/^[-a-zA-Z0-9/\.]+$/.test(x.path)))throw new Error('첨부 이미지 경로를 확인해 주세요.');
-  return {...state,assetGoal:state.assetGoal||0,goal:state.goal||0,accountAdjustments:state.accountAdjustments||{},attachments:Array.isArray(state.attachments)?state.attachments:[]};
+  return {...state,assetGoal:state.assetGoal||0,goal:state.goal||0,accountAdjustments:state.accountAdjustments||{},accountDetails:state.accountDetails&&typeof state.accountDetails==='object'&&!Array.isArray(state.accountDetails)?state.accountDetails:{},attachments:Array.isArray(state.attachments)?state.attachments:[]};
 }
 function showSignedIn(){document.getElementById('authPanel').hidden=true;document.getElementById('app').hidden=false;document.getElementById('mainNav').hidden=false;document.getElementById('logoutButton').hidden=false;render();}
 function showSignedOut(message=''){document.getElementById('authPanel').hidden=false;document.getElementById('app').hidden=true;document.getElementById('mainNav').hidden=true;document.getElementById('logoutButton').hidden=true;document.getElementById('authError').textContent=message;status('로그인이 필요합니다.');}
