@@ -49,6 +49,12 @@
     if(result===null) { const e=new Error('다른 기기에서 데이터가 변경되었습니다.'); e.conflict=true; throw e; }
     const n=Number(result); if(!Number.isSafeInteger(n)||n<=revision) throw new Error('저장 결과를 확인할 수 없습니다.'); return n;
   }
+  async function uploadDriveImage(householdId,recordId,file) {
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10*1024*1024) throw new Error('PNG, JPG, WEBP 이미지만 10MB 이하로 첨부할 수 있습니다.');
+    const result=await jsonResponse(await request('/functions/v1/google-drive-images?record='+encodeURIComponent(recordId),{method:'POST',headers:{'Content-Type':file.type},body:file}));
+    if(!result||!result.path?.startsWith(householdId+'/drive/')||result.recordId!==recordId||result.size!==file.size)throw new Error('업로드된 이미지를 확인하지 못했습니다.');
+    return {path:result.path,name:file.name,type:file.type,size:file.size};
+  }
   async function uploadImage(householdId,recordId,file) {
     if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10*1024*1024) throw new Error('PNG, JPG, WEBP 이미지만 10MB 이하로 첨부할 수 있습니다.');
     const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg';
@@ -57,11 +63,19 @@
     await jsonResponse(res); return {path,name:file.name,type:file.type,size:file.size};
   }
   async function signedImage(path) {
+    if(path.includes('/drive/')){
+      const id=path.split('/').at(-1);if(!/^[A-Za-z0-9_-]{10,200}$/.test(id))throw new Error('이미지 정보를 확인해 주세요.');
+      const res=await request('/functions/v1/google-drive-images?id='+encodeURIComponent(id));
+      if(!res.ok)throw new Error('Drive 이미지를 불러오지 못했습니다.');
+      const blob=await res.blob();if(!['image/png','image/jpeg','image/webp'].includes(blob.type)||blob.size>10*1024*1024)throw new Error('이미지 형식을 확인해 주세요.');
+      return URL.createObjectURL(blob);
+    }
     const result=await jsonResponse(await request('/storage/v1/object/sign/household-images/'+path,{method:'POST',body:JSON.stringify({expiresIn:60})}));
     if(!result?.signedURL) throw new Error('이미지 주소를 만들 수 없습니다.');
     return base+'/storage/v1'+result.signedURL;
   }
   async function deleteImage(path) {
+    if(path.includes('/drive/')){const id=path.split('/').at(-1);if(!/^[A-Za-z0-9_-]{10,200}$/.test(id))throw new Error('이미지 정보를 확인해 주세요.');await jsonResponse(await request('/functions/v1/google-drive-images?action=trash',{method:'POST',body:JSON.stringify({id})}));return}
     await jsonResponse(await request('/storage/v1/object/household-images',{method:'DELETE',body:JSON.stringify({prefixes:[path]})}));
   }
   async function driveAuthorizationUrl(){
@@ -73,5 +87,5 @@
   async function driveConnectionStatus(){return jsonResponse(await request('/functions/v1/google-drive-images?check=1'))}
   async function drivePrepareFolder(){return jsonResponse(await request('/functions/v1/google-drive-images?action=prepare-folder',{method:'POST',body:'{}'}))}
   async function logout(){try{if(session?.access_token)await request('/auth/v1/logout',{method:'POST'});}finally{setSession(null)}}
-  window.GonjiCloud={configured,login,getHousehold,saveHousehold,uploadImage,signedImage,deleteImage,driveAuthorizationUrl,driveConnectionStatus,drivePrepareFolder,logout,hasSession:()=>!!session?.access_token,userId:()=>session?.user?.id||null};
+  window.GonjiCloud={configured,login,getHousehold,saveHousehold,uploadImage,uploadDriveImage,signedImage,deleteImage,driveAuthorizationUrl,driveConnectionStatus,drivePrepareFolder,logout,hasSession:()=>!!session?.access_token,userId:()=>session?.user?.id||null};
 })();
