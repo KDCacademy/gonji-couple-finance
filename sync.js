@@ -133,7 +133,7 @@ async function openAttachment(id,index){
 async function removeAttachment(id,index){
   let item=(data.attachments||[]).filter(x=>x.recordId===id)[index];if(!item)return;
   if(pendingJSON||conflicted||saveInFlight){alert('가계부 저장이 완료된 뒤 삭제해 주세요.');return}
-  if(!confirm('이 이미지를 영구 삭제할까요?'))return;
+  if(!confirm(item.path.includes('/drive/')?'이 이미지를 삭제하고 Google Drive 휴지통으로 이동할까요?':'이 이미지를 영구 삭제할까요?'))return;
   if(item.path.includes('/drive/')){
     // Persist removal with the current revision before trashing the Drive file.
     // Other edits during the save are queued and never overwritten.
