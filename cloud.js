@@ -54,13 +54,13 @@
     if(!Array.isArray(rows))throw new Error('로그를 불러오지 못했습니다.');return rows;
   }
   async function uploadDriveImage(householdId,recordId,file) {
-    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10*1024*1024) throw new Error('PNG, JPG, WEBP 이미지만 10MB 이하로 첨부할 수 있습니다.');
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>20*1024*1024) throw new Error('PNG, JPG, WEBP 이미지만 20MB 이하로 첨부할 수 있습니다.');
     const result=await jsonResponse(await request('/functions/v1/google-drive-images?record='+encodeURIComponent(recordId),{method:'POST',headers:{'Content-Type':file.type},body:file}));
     if(!result||!result.path?.startsWith(householdId+'/drive/')||result.recordId!==recordId||result.size!==file.size)throw new Error('업로드된 이미지를 확인하지 못했습니다.');
     return {path:result.path,name:file.name,type:file.type,size:file.size};
   }
   async function uploadImage(householdId,recordId,file) {
-    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10*1024*1024) throw new Error('PNG, JPG, WEBP 이미지만 10MB 이하로 첨부할 수 있습니다.');
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>20*1024*1024) throw new Error('PNG, JPG, WEBP 이미지만 20MB 이하로 첨부할 수 있습니다.');
     const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg';
     const path=householdId+'/'+recordId+'/'+crypto.randomUUID()+'.'+ext;
     const res=await request('/storage/v1/object/household-images/'+path,{method:'POST',headers:{'Content-Type':file.type,'x-upsert':'false'},body:file});
@@ -71,7 +71,7 @@
       const id=path.split('/').at(-1);if(!/^[A-Za-z0-9_-]{10,200}$/.test(id))throw new Error('이미지 정보를 확인해 주세요.');
       const res=await request('/functions/v1/google-drive-images?id='+encodeURIComponent(id));
       if(!res.ok)throw new Error('Drive 이미지를 불러오지 못했습니다.');
-      const blob=await res.blob();if(!['image/png','image/jpeg','image/webp'].includes(blob.type)||blob.size>10*1024*1024)throw new Error('이미지 형식을 확인해 주세요.');
+      const blob=await res.blob();if(!['image/png','image/jpeg','image/webp'].includes(blob.type)||blob.size>20*1024*1024)throw new Error('이미지 형식을 확인해 주세요.');
       return URL.createObjectURL(blob);
     }
     const result=await jsonResponse(await request('/storage/v1/object/sign/household-images/'+path,{method:'POST',body:JSON.stringify({expiresIn:60})}));

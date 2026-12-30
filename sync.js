@@ -115,13 +115,13 @@ setInterval(async()=>{
 function attachmentControls(id){
   if(!/^[a-zA-Z0-9-]+$/.test(id))return '';
   const items=(data.attachments||[]).filter(x=>x.recordId===id);
-  return `<div class="item"><input id="img-${id}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachImage('${id}',this)"><button class="tiny" onclick="document.getElementById('img-${id}').click()">캡처 첨부</button>${items.map((x,i)=>`<span><button class="tiny" onclick="openAttachment('${id}',${i})">이미지 ${i+1} 보기</button><button class="tiny" onclick="removeAttachment('${id}',${i})">삭제</button></span>`).join('')}<div class="hint">PNG/JPG/WEBP · 이미지당 최대 10MB</div></div>`;
+  return `<div class="item"><input id="img-${id}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachImage('${id}',this)"><button class="tiny" onclick="document.getElementById('img-${id}').click()">캡처 첨부</button>${items.map((x,i)=>`<span><button class="tiny" onclick="openAttachment('${id}',${i})">이미지 ${i+1} 보기</button><button class="tiny" onclick="removeAttachment('${id}',${i})">삭제</button></span>`).join('')}</div>`;
 }
 function recordExists(id){return ['savings','transactions','assets','snapshots','boardPosts'].some(kind=>(data[kind]||[]).some(x=>x.id===id))||Object.values(data.accountDetails||{}).some(x=>x?.id===id)}
-function accountAttachmentControls(index){return `<div class="item"><input id="account-img-${index}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachAccountImage(${index},this)"><button class="tiny" onclick="document.getElementById('account-img-${index}').click()">캡처 첨부</button><div class="hint">PNG/JPG/WEBP · 이미지당 최대 10MB</div></div>`}
+function accountAttachmentControls(index){return `<div class="item"><input id="account-img-${index}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachAccountImage(${index},this)"><button class="tiny" onclick="document.getElementById('account-img-${index}').click()">캡처 첨부</button></div>`}
 async function attachAccountImage(index,input){
   const file=input.files?.[0];input.value='';if(!file)return;
-  if(!validEntryImage(file))return alert('PNG, JPG, WEBP 이미지만 10MB 이하로 첨부할 수 있습니다.');
+  if(!validEntryImage(file))return alert('PNG, JPG, WEBP 이미지만 20MB 이하로 첨부할 수 있습니다.');
   if(pendingJSON||conflicted||saveInFlight)return alert('가계부 저장이 완료된 뒤 첨부해 주세요.');
   const name=data.accounts[index];if(!name)return alert('통장을 확인해 주세요.');
   data.accountDetails=data.accountDetails||{};
@@ -131,18 +131,18 @@ async function attachAccountImage(index,input){
 function snapshotAttachmentControls(snapshot){
   if(snapshot.id)return attachmentControls(snapshot.id);
   if(!/^\d{4}-\d{2}$/.test(snapshot.month))return '';
-  return `<div class="item"><input id="snapshot-img-${snapshot.month}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachSnapshotImage('${snapshot.month}',this)"><button class="tiny" onclick="document.getElementById('snapshot-img-${snapshot.month}').click()">캡처 첨부</button><div class="hint">PNG/JPG/WEBP · 이미지당 최대 10MB</div></div>`;
+  return `<div class="item"><input id="snapshot-img-${snapshot.month}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachSnapshotImage('${snapshot.month}',this)"><button class="tiny" onclick="document.getElementById('snapshot-img-${snapshot.month}').click()">캡처 첨부</button></div>`;
 }
 async function attachSnapshotImage(month,input){
   const file=input.files?.[0];input.value='';if(!file)return;
-  if(!validEntryImage(file))return alert('PNG, JPG, WEBP 이미지만 10MB 이하로 첨부할 수 있습니다.');
+  if(!validEntryImage(file))return alert('PNG, JPG, WEBP 이미지만 20MB 이하로 첨부할 수 있습니다.');
   if(pendingJSON||conflicted||saveInFlight)return alert('가계부 저장이 완료된 뒤 첨부해 주세요.');
   const snapshot=data.snapshots.find(x=>x.month===month);if(!snapshot)return alert('월별 재산 기록을 확인해 주세요.');
   snapshot.id=snapshot.id||crypto.randomUUID();persist();render();await attachAfterRecordSaved(snapshot.id,file);
 }
-function imageInput(){return '<label>이미지 첨부 (선택)</label><input name="entryImage" type="file" accept="image/png,image/jpeg,image/webp"><p class="hint">PNG/JPG/WEBP · 이미지당 최대 10MB</p>'}
+function imageInput(){return '<label>이미지 첨부 (선택)</label><input name="entryImage" type="file" accept="image/png,image/jpeg,image/webp">'}
 function selectedEntryImage(event){return event?.target?.querySelector?.('input[name="entryImage"]')?.files?.[0]||null}
-function validEntryImage(file){return !file||(['image/png','image/jpeg','image/webp'].includes(file.type)&&file.size>0&&file.size<=10*1024*1024)}
+function validEntryImage(file){return !file||(['image/png','image/jpeg','image/webp'].includes(file.type)&&file.size>0&&file.size<=20*1024*1024)}
 async function attachAfterRecordSaved(id,file){
   if(!file)return;
   try{
@@ -153,7 +153,7 @@ async function attachAfterRecordSaved(id,file){
   }catch(e){status('이미지를 첨부하지 못했습니다.',true);alert(e.message||'이미지를 첨부하지 못했습니다. 내역에서 다시 첨부해 주세요.')}
 }
 async function attachFileToRecord(id,file){
-  if(!validEntryImage(file))throw new Error('PNG, JPG, WEBP 이미지만 10MB 이하로 첨부할 수 있습니다.');
+  if(!validEntryImage(file))throw new Error('PNG, JPG, WEBP 이미지만 20MB 이하로 첨부할 수 있습니다.');
   status('이미지를 업로드 중입니다…');
   const item=await GonjiCloud.uploadImage(cloudId,id,file);
   if(!recordExists(id))throw new Error('해당 내역이 더 이상 없습니다.');
