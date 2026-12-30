@@ -71,6 +71,7 @@
     return url.href;
   }
   async function driveConnectionStatus(){return jsonResponse(await request('/functions/v1/google-drive-images?check=1'))}
+  async function drivePrepareFolder(){return jsonResponse(await request('/functions/v1/google-drive-images?action=prepare-folder',{method:'POST',body:'{}'}))}
   async function logout(){try{if(session?.access_token)await request('/auth/v1/logout',{method:'POST'});}finally{setSession(null)}}
-  window.GonjiCloud={configured,login,getHousehold,saveHousehold,uploadImage,signedImage,deleteImage,driveAuthorizationUrl,driveConnectionStatus,logout,hasSession:()=>!!session?.access_token,userId:()=>session?.user?.id||null};
+  window.GonjiCloud={configured,login,getHousehold,saveHousehold,uploadImage,signedImage,deleteImage,driveAuthorizationUrl,driveConnectionStatus,drivePrepareFolder,logout,hasSession:()=>!!session?.access_token,userId:()=>session?.user?.id||null};
 })();
