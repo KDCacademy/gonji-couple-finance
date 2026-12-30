@@ -114,10 +114,52 @@ function attachmentControls(id){
   const items=(data.attachments||[]).filter(x=>x.recordId===id);
   return `<div class="item"><input id="img-${id}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachImage('${id}',this)"><button class="tiny" onclick="document.getElementById('img-${id}').click()">캡처 첨부</button>${items.map((x,i)=>`<span><button class="tiny" onclick="openAttachment('${id}',${i})">이미지 ${i+1} 보기</button><button class="tiny" onclick="removeAttachment('${id}',${i})">삭제</button></span>`).join('')}<div class="hint">PNG/JPG/WEBP · 이미지당 최대 10MB</div></div>`;
 }
+function recordExists(id){return ['savings','transactions','assets','snapshots'].some(kind=>data[kind].some(x=>x.id===id))||Object.values(data.accountDetails||{}).some(x=>x?.id===id)}
+function accountAttachmentControls(index){return `<div class="item"><input id="account-img-${index}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachAccountImage(${index},this)"><button class="tiny" onclick="document.getElementById('account-img-${index}').click()">캡처 첨부</button><div class="hint">PNG/JPG/WEBP · 이미지당 최대 10MB</div></div>`}
+async function attachAccountImage(index,input){
+  const file=input.files?.[0];input.value='';if(!file)return;
+  if(!validEntryImage(file))return alert('PNG, JPG, WEBP 이미지만 10MB 이하로 첨부할 수 있습니다.');
+  if(pendingJSON||conflicted||saveInFlight)return alert('가계부 저장이 완료된 뒤 첨부해 주세요.');
+  const name=data.accounts[index];if(!name)return alert('통장을 확인해 주세요.');
+  data.accountDetails=data.accountDetails||{};
+  const info=data.accountDetails[name]||{};info.id=info.id||crypto.randomUUID();data.accountDetails[name]=info;
+  persist();render();await attachAfterRecordSaved(info.id,file);
+}
+function snapshotAttachmentControls(snapshot){
+  if(snapshot.id)return attachmentControls(snapshot.id);
+  if(!/^\d{4}-\d{2}$/.test(snapshot.month))return '';
+  return `<div class="item"><input id="snapshot-img-${snapshot.month}" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="attachSnapshotImage('${snapshot.month}',this)"><button class="tiny" onclick="document.getElementById('snapshot-img-${snapshot.month}').click()">캡처 첨부</button><div class="hint">PNG/JPG/WEBP · 이미지당 최대 10MB</div></div>`;
+}
+async function attachSnapshotImage(month,input){
+  const file=input.files?.[0];input.value='';if(!file)return;
+  if(!validEntryImage(file))return alert('PNG, JPG, WEBP 이미지만 10MB 이하로 첨부할 수 있습니다.');
+  if(pendingJSON||conflicted||saveInFlight)return alert('가계부 저장이 완료된 뒤 첨부해 주세요.');
+  const snapshot=data.snapshots.find(x=>x.month===month);if(!snapshot)return alert('월별 재산 기록을 확인해 주세요.');
+  snapshot.id=snapshot.id||crypto.randomUUID();persist();render();await attachAfterRecordSaved(snapshot.id,file);
+}
+function imageInput(){return '<label>이미지 첨부 (선택)</label><input name="entryImage" type="file" accept="image/png,image/jpeg,image/webp"><p class="hint">PNG/JPG/WEBP · 이미지당 최대 10MB</p>'}
+function selectedEntryImage(event){return event?.target?.querySelector?.('input[name="entryImage"]')?.files?.[0]||null}
+function validEntryImage(file){return !file||(['image/png','image/jpeg','image/webp'].includes(file.type)&&file.size>0&&file.size<=10*1024*1024)}
+async function attachAfterRecordSaved(id,file){
+  if(!file)return;
+  try{
+    const end=Date.now()+30000;
+    while((pendingJSON||saveInFlight)&&!conflicted&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,150));
+    if(pendingJSON||saveInFlight||conflicted||!recordExists(id))throw new Error('내역 저장이 완료되지 않아 이미지를 첨부하지 못했습니다. 저장 상태를 확인한 뒤 내역에서 다시 첨부해 주세요.');
+    await attachFileToRecord(id,file);
+  }catch(e){status('이미지를 첨부하지 못했습니다.',true);alert(e.message||'이미지를 첨부하지 못했습니다. 내역에서 다시 첨부해 주세요.')}
+}
+async function attachFileToRecord(id,file){
+  if(!validEntryImage(file))throw new Error('PNG, JPG, WEBP 이미지만 10MB 이하로 첨부할 수 있습니다.');
+  status('이미지를 업로드 중입니다…');
+  const item=await GonjiCloud.uploadImage(cloudId,id,file);
+  if(!recordExists(id))throw new Error('해당 내역이 더 이상 없습니다.');
+  data.attachments.push({...item,recordId:id,uploadedAt:new Date().toISOString()});queueSave();render();
+}
 async function attachImage(id,input){
   let file=input.files?.[0];input.value='';if(!file)return;
   if(pendingJSON||conflicted||saveInFlight){alert('가계부 저장이 완료된 뒤 첨부해 주세요.');return}
-  try{status('이미지를 업로드 중입니다…');let item=await GonjiCloud.uploadImage(cloudId,id,file);if(!data.savings.some(x=>x.id===id))throw new Error('해당 저축 내역이 더 이상 없습니다.');data.attachments.push({...item,recordId:id,uploadedAt:new Date().toISOString()});queueSave();render()}
+  try{await attachFileToRecord(id,file)}
   catch(e){status('이미지를 저장하지 못했습니다. 연결 및 파일 크기를 확인해 주세요.',true);alert(e.message||'이미지 업로드 오류');}
 }
 async function openAttachment(id,index){
@@ -125,7 +167,7 @@ async function openAttachment(id,index){
   try{
     let url=await GonjiCloud.signedImage(item.path),dialog=document.createElement('dialog'),image=document.createElement('img'),close=document.createElement('button');
     dialog.style.cssText='max-width:95vw;max-height:90vh;border:0;border-radius:16px;padding:15px;box-shadow:0 8px 35px #0005';
-    image.src=url;image.alt='저축 첨부 이미지';image.style.cssText='display:block;max-width:85vw;max-height:75vh;object-fit:contain';
+    image.src=url;image.alt='첨부 이미지';image.style.cssText='display:block;max-width:85vw;max-height:75vh;object-fit:contain';
     close.type='button';close.textContent='닫기';close.className='action secondary';close.style.marginTop='12px';close.onclick=()=>dialog.close();dialog.onclose=()=>{if(url.startsWith('blob:'))URL.revokeObjectURL(url);dialog.remove()};
     dialog.append(image,close);document.body.appendChild(dialog);dialog.showModal();
   }catch(_){alert('이미지를 불러오지 못했습니다.')}
