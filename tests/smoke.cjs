@@ -28,5 +28,8 @@ async function tick(){await new Promise(resolve=>setTimeout(resolve,10))}
   let backupBlob=null;context.URL={createObjectURL(blob){backupBlob=blob;return 'blob:test'},revokeObjectURL(){}};
   context.document.createElement=()=>({click(){},remove(){}});context.document.body={appendChild(){}};
   context.exportRestoreBackup();const backup=JSON.parse(await backupBlob.text());assert.equal(backup.format,'gonji-legacy-v1');assert.equal(backup.data.assets[0].amount,200);assert.deepEqual(backup.data.attachments,[]);
+  let nativeMessage=null;context.window.GonjiNativeDownload={postMessage:x=>{nativeMessage=JSON.parse(x)}};
+  context.FileReader=class {readAsDataURL(blob){this.result='data:application/json;base64,e30=';this.onload()}};
+  context.exportRestoreBackup();assert.equal(nativeMessage.type,'application/json');assert.equal(nativeMessage.base64,'e30=');assert(nativeMessage.name.endsWith('.json'));
   console.log('PASS: initial login gate, main views, saves, conflict protection and reload');
 })().catch(err=>{console.error(err);process.exitCode=1});

@@ -60,10 +60,16 @@ async function reloadCloud(){
   catch(_){status('서버 데이터를 불러오지 못했습니다. 기존 화면 내용은 유지됩니다.',true)}
 }
 async function signOut(){if(saveInFlight||pendingJSON){alert('아직 저장되지 않은 내용이 있습니다. 먼저 저장을 확인하거나 엑셀로 보관하고 서버 데이터를 다시 불러와 주세요.');return}try{await GonjiCloud.logout()}finally{cloudId=null;cloudRevision=null;data=normalizeState({assetGoal:0,goal:0,savings:[],assets:[],transactions:[],budgets:{생활비:0,고정비:0,기타:0},snapshots:[],accounts:[],accountAdjustments:{},attachments:[]});document.getElementById('app').innerHTML='';showSignedOut('로그아웃했습니다.')}}
+function downloadFile(blob,name){
+  if(window.GonjiNativeDownload?.postMessage){
+    if(blob.size>10*1024*1024){alert('파일이 10MB를 초과해 앱에서 저장할 수 없습니다. 웹 브라우저에서 다운로드해 주세요.');return}
+    const reader=new FileReader();reader.onload=()=>{try{const result=String(reader.result),comma=result.indexOf(',');if(comma<0)throw new Error();window.GonjiNativeDownload.postMessage(JSON.stringify({name,type:blob.type,base64:result.slice(comma+1)}))}catch(_){alert('파일을 저장하지 못했습니다.')}};reader.onerror=()=>alert('파일을 읽지 못했습니다.');reader.readAsDataURL(blob);return;
+  }
+  const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function exportRestoreBackup(){
   const backup={format:'gonji-legacy-v1',data:{...data,attachments:[]},note:'이미지 파일과 이미지 연결 정보는 이 백업에 포함되지 않습니다.'};
-  const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));
-  const link=document.createElement('a');link.href=url;link.download='곤지부부_복원백업.json';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  downloadFile(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}),'곤지부부_복원백업.json');
 }
 async function importLegacy(input){
   const file=input.files?.[0];input.value='';if(!file)return;
@@ -99,8 +105,13 @@ async function attachImage(id,input){
 }
 async function openAttachment(id,index){
   let item=(data.attachments||[]).filter(x=>x.recordId===id)[index];if(!item)return;
-  let tab=window.open('about:blank','_blank');if(!tab){alert('브라우저의 팝업 허용 후 다시 시도해 주세요.');return}
-  try{tab.opener=null;tab.location=await GonjiCloud.signedImage(item.path)}catch(_){tab.close();alert('이미지를 불러오지 못했습니다.')}
+  try{
+    let url=await GonjiCloud.signedImage(item.path),dialog=document.createElement('dialog'),image=document.createElement('img'),close=document.createElement('button');
+    dialog.style.cssText='max-width:95vw;max-height:90vh;border:0;border-radius:16px;padding:15px;box-shadow:0 8px 35px #0005';
+    image.src=url;image.alt='저축 첨부 이미지';image.style.cssText='display:block;max-width:85vw;max-height:75vh;object-fit:contain';
+    close.type='button';close.textContent='닫기';close.className='action secondary';close.style.marginTop='12px';close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
+    dialog.append(image,close);document.body.appendChild(dialog);dialog.showModal();
+  }catch(_){alert('이미지를 불러오지 못했습니다.')}
 }
 async function removeAttachment(id,index){
   let item=(data.attachments||[]).filter(x=>x.recordId===id)[index];if(!item)return;
