@@ -70,6 +70,7 @@
     if(url.protocol!=='https:'||url.hostname!=='accounts.google.com'||url.pathname!=='/o/oauth2/v2/auth')throw new Error('Google 연결 주소를 확인할 수 없습니다.');
     return url.href;
   }
+  async function driveConnectionStatus(){return jsonResponse(await request('/functions/v1/google-drive-images?check=1'))}
   async function logout(){try{if(session?.access_token)await request('/auth/v1/logout',{method:'POST'});}finally{setSession(null)}}
-  window.GonjiCloud={configured,login,getHousehold,saveHousehold,uploadImage,signedImage,deleteImage,driveAuthorizationUrl,logout,hasSession:()=>!!session?.access_token,userId:()=>session?.user?.id||null};
+  window.GonjiCloud={configured,login,getHousehold,saveHousehold,uploadImage,signedImage,deleteImage,driveAuthorizationUrl,driveConnectionStatus,logout,hasSession:()=>!!session?.access_token,userId:()=>session?.user?.id||null};
 })();
