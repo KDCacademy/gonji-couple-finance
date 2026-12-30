@@ -15,6 +15,7 @@ function normalizeState(state){
   return {...state,assetGoal:state.assetGoal||0,goal:state.goal||0,accountAdjustments:state.accountAdjustments||{},accountDetails:state.accountDetails&&typeof state.accountDetails==='object'&&!Array.isArray(state.accountDetails)?state.accountDetails:{},attachments:Array.isArray(state.attachments)?state.attachments:[]};
 }
 function showSignedIn(){document.getElementById('authPanel').hidden=true;document.getElementById('app').hidden=false;document.getElementById('mainNav').hidden=false;document.getElementById('logoutButton').hidden=false;render();}
+async function connectGoogleDrive(){try{if(pendingJSON||saveInFlight||conflicted)return alert('가계부 저장이 완료된 뒤 연결해 주세요.');const url=await GonjiCloud.driveAuthorizationUrl();window.location.assign(url)}catch(e){alert(e.message||'Google Drive 연결을 시작하지 못했습니다.')}}
 function showSignedOut(message=''){document.getElementById('authPanel').hidden=false;document.getElementById('app').hidden=true;document.getElementById('mainNav').hidden=true;document.getElementById('logoutButton').hidden=true;document.getElementById('authError').textContent=message;status('로그인이 필요합니다.');}
 async function loadAfterLogin(){
   status('가계부를 불러오는 중입니다.');
